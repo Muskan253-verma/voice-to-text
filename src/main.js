@@ -1,18 +1,57 @@
 const { invoke } = window.__TAURI__.core;
 
-let greetInputEl;
-let greetMsgEl;
+const recordBtn = document.getElementById("recordBtn");
+const output = document.getElementById("output");
 
-async function greet() {
-  // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-  greetMsgEl.textContent = await invoke("greet", { name: greetInputEl.value });
+let mediaRecorder;
+let audioChunks = [];
+let isRecording = false;
+
+async function initMicrophone() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    mediaRecorder = new MediaRecorder(stream);
+
+    mediaRecorder.ondataavailable = (event) => {
+      audioChunks.push(event.data);
+    };
+
+    mediaRecorder.onstop = async () => {
+      const audioBlob = new Blob(audioChunks, { type: "audio/webm" });
+      audioChunks = [];
+
+      const arrayBuffer = await audioBlob.arrayBuffer();
+      const uint8Array = new Uint8Array(arrayBuffer);
+      const base64Audio = btoa(
+        uint8Array.reduce((data, byte) => data + String.fromCharCode(byte), "")
+      );
+
+      await invoke("receive_audio", { audio: base64Audio });
+      console.log("Audio sent to backend");
+    };
+
+    console.log("Microphone ready");
+  } catch (err) {
+    alert("Microphone permission denied");
+    console.error(err);
+  }
 }
 
-window.addEventListener("DOMContentLoaded", () => {
-  greetInputEl = document.querySelector("#greet-input");
-  greetMsgEl = document.querySelector("#greet-msg");
-  document.querySelector("#greet-form").addEventListener("submit", (e) => {
-    e.preventDefault();
-    greet();
-  });
+initMicrophone();
+
+recordBtn.addEventListener("click", () => {
+  if (!mediaRecorder) return;
+
+  if (!isRecording) {
+    audioChunks = [];
+    mediaRecorder.start();
+    isRecording = true;
+    recordBtn.innerText = "Stop Recording";
+    recordBtn.classList.add("recording");
+  } else {
+    mediaRecorder.stop();
+    isRecording = false;
+    recordBtn.innerText = "Start Recording";
+    recordBtn.classList.remove("recording");
+  }
 });
